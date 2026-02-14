@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>TERMINAL v8.0</title>
+    <style>
+        :root { --neon: #00ff41; --bg: #050505; }
+        body { background: var(--bg); color: var(--neon); font-family: 'Courier New', monospace; padding: 20px; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .box { border: 1px solid var(--neon); padding: 15px; background: rgba(0,255,65,0.05); }
+        
+        video { width: 100%; border: 1px solid var(--neon); }
+        button { background: var(--neon); color: black; border: none; padding: 10px; cursor: pointer; font-weight: bold; width: 100%; margin-top: 10px; }
+        input { background: #000; border: 1px solid var(--neon); color: var(--neon); padding: 8px; width: 95%; margin-bottom: 10px; }
+
+        /* PREVIEW AREA */
+        #preview-container { display: flex; flex-wrap: wrap; gap: 10px; margin: 15px 0; min-height: 50px; border: 1px dashed #333; padding: 10px; }
+        .preview-item { position: relative; width: 70px; height: 70px; }
+        .preview-item img { width: 100%; height: 100%; object-fit: cover; border: 1px solid var(--neon); }
+        .remove-btn { position: absolute; top: -5px; right: -5px; background: red; color: white; border: none; border-radius: 50%; width: 18px; height: 18px; cursor: pointer; font-size: 10px; }
+
+        /* ARCHIVE TABLE */
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 0.8em; }
+        th, td { border: 1px solid #222; padding: 8px; text-align: left; }
+        th { background: #111; color: white; }
+    </style>
+</head>
+<body>
+
+<h1>[ BIOMETRIC FORENSIC STATION ]</h1>
+
+<div class="grid">
+    <div class="box">
+        <h3>[1] LIVE SENSOR</h3>
+        <video id="video" autoplay></video>
+        <button onclick="snap()">CAPTURE IMAGE</button>
+        <button style="background: gold;" onclick="search()">RUN QUICK SEARCH</button>
+    </div>
+
+    <div class="box">
+        <h3>[2] SUBJECT ENROLLMENT</h3>
+        <form action="/enroll" method="POST" enctype="multipart/form-data" id="enrollForm">
+            <input type="text" name="name" placeholder="IDENTIFIER NAME" required>
+            <input type="text" name="label" placeholder="SENSOR TYPE (FACE/THUMB)">
+            
+            <div id="preview-container"></div>
+            
+            <input type="file" name="photos" id="hiddenInput" multiple style="display:none;">
+            
+            <button type="submit">COMMIT TO PERMANENT ARCHIVE</button>
+        </form>
+    </div>
+</div>
+
+<div class="box" style="margin-top: 20px;">
+    <h3>[3] HISTORICAL ARCHIVE</h3>
+    <table>
+        <tr><th>TIMESTAMP</th><th>NAME</th><th>TYPE</th><th>IMAGE_REF</th></tr>
+        {% for row in archive %}
+        <tr>
+            <td>{{ row.timestamp }}</td>
+            <td>{{ row.name }}</td>
+            <td>{{ row.label }}</td>
+            <td style="color: #555;">{{ row.image_path }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+</div>
+
+<canvas id="canvas" style="display:none;"></canvas>
+
+<script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const previewContainer = document.getElementById('preview-container');
+    const hiddenInput = document.getElementById('hiddenInput');
+
+    let currentFiles = [];
+
+    navigator.mediaDevices.getUserMedia({video: true}).then(s => video.srcObject = s);
+
+    function snap() {
+        const ctx = canvas.getContext('2d');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        ctx.drawImage(video, 0, 0);
+        
+        canvas.toBlob(blob => {
+            const file = new File([blob], `snap_${Date.now()}.jpg`, {type: "image/jpeg"});
+            currentFiles.push(file);
+            refresh();
+        }, 'image/jpeg');
+    }
+
+    function refresh() {
+        // Sync files to the form
+        const dt = new DataTransfer();
+        currentFiles.forEach(f => dt.items.add(f));
+        hiddenInput.files = dt.files;
+
+        // Sync UI previews
+        previewContainer.innerHTML = "";
+        currentFiles.forEach((f, i) => {
+            const div = document.createElement('div');
+            div.className = 'preview-item';
+            div.innerHTML = `<img src="${URL.createObjectURL(f)}"><button class="remove-btn" onclick="remove(${i})">X</button>`;
+            previewContainer.appendChild(div);
+        });
+    }
+
+    window.remove = (i) => {
+        currentFiles.splice(i, 1);
+        refresh();
+    };
+
+    function search() {
+        if(currentFiles.length === 0) return alert("No image captured");
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            fetch('/search_camera', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({image: e.target.result})
+            })
+            .then(res => res.json())
+            .then(data => {
+                if(data.status === 'success') alert(`MATCH: ${data.name} (${data.score}%)`);
+                else alert("NO MATCH IN ARCHIVE");
+            });
+        };
+        reader.readAsDataURL(currentFiles[currentFiles.length-1]);
+    }
+</script>
+</body>
+</html>
